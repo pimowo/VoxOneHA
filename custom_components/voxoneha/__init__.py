@@ -1,130 +1,96 @@
-"""VoxOne integration setup."""
+"""VoxOne GEN2 integration (MAIN firmware >= 2.0.12, API voxone.v2).
+
+Local push: REST ``/api/v2`` for commands (session cookie + CSRF), the read-only WebSocket
+``/api/v2/ws`` for the state. No MQTT. The password stays in the config entry only.
+"""
 
 from __future__ import annotations
 
 import logging
 
 import aiohttp
-from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
 
+from .api import VoxOneApi
+from .client import VoxOneStream
 from .const import (
-    CONF_MAC,
+    CONF_HOST,
     CONF_PASSWORD,
     CONF_PORT,
     CONNECT_TIMEOUT,
     DEFAULT_PORT,
-    DOMAIN,
+    MIN_FIRMWARE,
     PLATFORMS,
 )
-from .coordinator import VoxOneCoordinator
-from .exceptions import VoxOneAuthError
-from .models import VoxOneConfigEntry, VoxOneRuntimeData
-from .websocket_client import VoxOneWebSocketClient
+from .exceptions import (
+    VoxOneAuthError,
+    VoxOneError,
+    VoxOneRateLimitedError,
+    VoxOneSetupRequiredError,
+)
+from .models import VoxOneConfigEntry, VoxOneHub
+from .protocol import version_tuple
 
 _LOGGER = logging.getLogger(__name__)
 
-_ENTITY_UNIQUE_ID_SUFFIXES: tuple[tuple[str, str], ...] = (
-    ("media_player", "media_player"),
-    ("sensor", "sensor_rssi"),
-    ("sensor", "sensor_uptime"),
-    ("sensor", "sensor_bitrate"),
-    ("button", "button_restart"),
-    ("select", "select_source"),
-)
-
 
 async def async_setup_entry(hass: HomeAssistant, entry: VoxOneConfigEntry) -> bool:
-    """Set up VoxOne from a config entry."""
-    session = async_get_clientsession(hass)
-    client = VoxOneWebSocketClient(
-        session=session,
-        host=entry.data[CONF_HOST],
-        port=entry.data.get(CONF_PORT, DEFAULT_PORT),
-        password=entry.data.get(CONF_PASSWORD),
+    # Own session without a cookie jar: the session cookie is kept in VoxOneApi only.
+    session = async_create_clientsession(hass, cookie_jar=aiohttp.DummyCookieJar())
+    api = VoxOneApi(
+        session,
+        entry.data[CONF_HOST],
+        entry.data.get(CONF_PORT, DEFAULT_PORT),
+        entry.data.get(CONF_PASSWORD),
     )
-
-    entry.async_on_unload(client.stop)
-
     try:
-        await client.start()
-        await client.wait_connected(timeout_seconds=CONNECT_TIMEOUT)
+        await api.login()
     except VoxOneAuthError as err:
-        raise ConfigEntryAuthFailed("VoxOne authentication failed") from err
-    except (TimeoutError, aiohttp.ClientError, OSError) as err:
-        raise ConfigEntryNotReady(f"Cannot connect to VoxOne at {entry.data[CONF_HOST]}") from err
+        raise ConfigEntryAuthFailed("VoxOne rejected the password") from err
+    except (VoxOneSetupRequiredError, VoxOneRateLimitedError) as err:
+        raise ConfigEntryNotReady(str(err)) from err
+    except VoxOneError as err:
+        raise ConfigEntryNotReady(f"Cannot reach VoxOne at {api.host}") from err
 
-    coordinator = VoxOneCoordinator(hass, client, entry.title)
-    await coordinator.async_config_entry_first_refresh()
-    entry.runtime_data = VoxOneRuntimeData(client=client, coordinator=coordinator)
-
+    stream = VoxOneStream(api, session)
+    hub = VoxOneHub(api, stream, entry.title)
+    stream.on_auth_failed = lambda: entry.async_start_reauth(hass)
+    await stream.start()
+    try:
+        await stream.wait_synced(CONNECT_TIMEOUT)
+    except TimeoutError as err:
+        await stream.stop()
+        raise ConfigEntryNotReady(
+            f"No state from VoxOne at {api.host} ({stream.last_error})"
+        ) from err
+    fw = version_tuple(hub.model.firmware)
+    if fw and fw < MIN_FIRMWARE:
+        _LOGGER.warning(
+            "VoxOne %s runs firmware %s; the Home Assistant source needs %s or newer",
+            api.host,
+            hub.model.firmware,
+            ".".join(map(str, MIN_FIRMWARE)),
+        )
+    entry.runtime_data = hub
+    entry.async_on_unload(stream.stop)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: VoxOneConfigEntry) -> bool:
-    """Unload a VoxOne config entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: VoxOneConfigEntry) -> bool:
-    """Migrate host-based identity to a MAC-based identity."""
-    if entry.version > 2:
-        return False
-    if entry.version == 2:
-        return True
-
-    # Import locally to keep config-flow-only dependencies out of normal setup.
-    from .config_flow import _fetch_mac, _normalize_mac
-
-    mac = _normalize_mac(entry.data.get(CONF_MAC))
-    if mac is None:
-        discovered_mac = await _fetch_mac(
-            hass,
-            entry.data[CONF_HOST],
-            entry.data.get(CONF_PORT, DEFAULT_PORT),
-            entry.data.get(CONF_PASSWORD),
-        )
-        mac = _normalize_mac(discovered_mac)
-
-    if mac is None:
-        _LOGGER.error("Cannot migrate VoxOne entry %s: MAC address unavailable", entry.entry_id)
-        return False
-
-    if any(
-        other.entry_id != entry.entry_id and other.unique_id == mac
-        for other in hass.config_entries.async_entries(DOMAIN)
-    ):
+    """GEN1 entries (VoxOneHA 1.x, version < 3) cannot talk to GEN2: remove and add again."""
+    if entry.version < 3:
         _LOGGER.error(
-            "Cannot migrate VoxOne entry %s: MAC %s is already configured", entry.entry_id, mac
+            "VoxOne entry '%s' was created by VoxOneHA 1.x for GEN1 firmware. VoxOneHA 2.x "
+            "supports only VoxOne GEN2 (MAIN >= 2.0.12): remove this entry and add the device "
+            "again.",
+            entry.title,
         )
         return False
-
-    entity_registry = er.async_get(hass)
-    for entity_domain, suffix in _ENTITY_UNIQUE_ID_SUFFIXES:
-        old_unique_id = f"{entry.entry_id}_{suffix}"
-        if entity_id := entity_registry.async_get_entity_id(entity_domain, DOMAIN, old_unique_id):
-            entity_registry.async_update_entity(
-                entity_id,
-                new_unique_id=f"{mac}_{suffix}",
-            )
-
-    device_registry = dr.async_get(hass)
-    if device := device_registry.async_get_device(identifiers={(DOMAIN, entry.entry_id)}):
-        device_registry.async_update_device(
-            device.id,
-            new_identifiers={(DOMAIN, mac)},
-            new_connections={(dr.CONNECTION_NETWORK_MAC, mac)},
-        )
-
-    hass.config_entries.async_update_entry(
-        entry,
-        data={**entry.data, CONF_MAC: mac},
-        unique_id=mac,
-        version=2,
-    )
     return True

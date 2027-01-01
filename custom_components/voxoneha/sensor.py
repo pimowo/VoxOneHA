@@ -1,86 +1,74 @@
-"""Sensor platform for VoxOne."""
+"""Sensors: Wi-Fi RSSI, uptime and stream bitrate (state stream sections system / meter)."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
-
-from homeassistant.components.sensor import (
-    SensorDeviceClass,
-    SensorEntity,
-    SensorEntityDescription,
-    SensorStateClass,
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.const import (
+    SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+    EntityCategory,
+    UnitOfDataRate,
+    UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.typing import StateType
 
-from .coordinator import VoxOneCoordinator
 from .entity import VoxOneEntity
-from .models import VoxOneConfigEntry, VoxOneState
-
-
-@dataclass(frozen=True, kw_only=True)
-class VoxOneSensorEntityDescription(SensorEntityDescription):
-    """Describes VoxOne sensor entity."""
-
-    value_fn: Callable[[VoxOneState], StateType]
-
-
-SENSORS: tuple[VoxOneSensorEntityDescription, ...] = (
-    VoxOneSensorEntityDescription(
-        key="rssi",
-        translation_key="rssi",
-        native_unit_of_measurement="dBm",
-        device_class=SensorDeviceClass.SIGNAL_STRENGTH,
-        state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda state: state.rssi,
-    ),
-    VoxOneSensorEntityDescription(
-        key="uptime",
-        translation_key="uptime",
-        native_unit_of_measurement="s",
-        device_class=SensorDeviceClass.DURATION,
-        state_class=SensorStateClass.TOTAL_INCREASING,
-        value_fn=lambda state: state.uptime,
-    ),
-    VoxOneSensorEntityDescription(
-        key="bitrate",
-        translation_key="bitrate",
-        native_unit_of_measurement="kbps",
-        state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda state: state.bitrate,
-    ),
-)
+from .models import VoxOneConfigEntry, VoxOneHub
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,
-    entry: VoxOneConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    hass: HomeAssistant, entry: VoxOneConfigEntry, add: AddEntitiesCallback
 ) -> None:
-    """Set up VoxOne sensors."""
-    coordinator = entry.runtime_data.coordinator
-    async_add_entities(VoxOneSensor(coordinator, entry, description) for description in SENSORS)
+    hub = entry.runtime_data
+    add([RssiSensor(hub, entry), UptimeSensor(hub, entry), BitrateSensor(hub, entry)])
 
 
-class VoxOneSensor(VoxOneEntity, SensorEntity):
-    """Representation of a VoxOne sensor."""
+class RssiSensor(VoxOneEntity, SensorEntity):
+    _attr_translation_key = "rssi"
+    _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    entity_description: VoxOneSensorEntityDescription
-
-    def __init__(
-        self,
-        coordinator: VoxOneCoordinator,
-        entry: VoxOneConfigEntry,
-        description: VoxOneSensorEntityDescription,
-    ) -> None:
-        super().__init__(coordinator, entry, suffix=f"sensor_{description.key}")
-        self.entity_description = description
+    def __init__(self, hub: VoxOneHub, entry: VoxOneConfigEntry) -> None:
+        super().__init__(hub, entry, "sensor_rssi")
 
     @property
-    def native_value(self) -> StateType:
-        """Return the sensor value."""
-        if self.coordinator.data:
-            return self.entity_description.value_fn(self.coordinator.data)
-        return None
+    def native_value(self) -> int | None:
+        net = self.hub.model.system.get("network")
+        rssi = net.get("rssi") if isinstance(net, dict) else None
+        return rssi if isinstance(rssi, int) else None
+
+
+class UptimeSensor(VoxOneEntity, SensorEntity):
+    _attr_translation_key = "uptime"
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfTime.SECONDS
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, hub: VoxOneHub, entry: VoxOneConfigEntry) -> None:
+        super().__init__(hub, entry, "sensor_uptime")
+
+    @property
+    def native_value(self) -> int | None:
+        up = self.hub.model.system.get("uptimeS")
+        return up if isinstance(up, int) else None
+
+
+class BitrateSensor(VoxOneEntity, SensorEntity):
+    _attr_translation_key = "bitrate"
+    _attr_device_class = SensorDeviceClass.DATA_RATE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfDataRate.KILOBITS_PER_SECOND
+
+    def __init__(self, hub: VoxOneHub, entry: VoxOneConfigEntry) -> None:
+        super().__init__(hub, entry, "sensor_bitrate")
+
+    @property
+    def native_value(self) -> int | None:
+        m = self.hub.model
+        if m.audio.get("state") != "playing":
+            return None  # only a real stream has a bitrate (VoxOneBT reports none)
+        b = m.meter.get("bitrate")
+        return round(b / 1000) if isinstance(b, int) and b > 0 else None

@@ -1,7 +1,9 @@
 {
   "domain": "voxoneha",
   "name": "VoxOne",
-  "codeowners": ["@pimowo"],
+  "codeowners": [
+    "@pimowo"
+  ],
   "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/pimowo/VoxOneHA",
@@ -9,6 +11,8 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/pimowo/VoxOneHA/issues",
   "requirements": [],
-  "version": "1.1.3",
-  "zeroconf": ["_voxone._tcp.local."]
+  "version": "2.0.0",
+  "after_dependencies": [
+    "media_source"
+  ]
 }

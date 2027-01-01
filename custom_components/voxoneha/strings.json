@@ -3,41 +3,42 @@
     "step": {
       "user": {
         "title": "VoxOne",
-        "description": "Enter the address of your VoxOne radio.",
+        "description": "Address of the VoxOne GEN2 device (MAIN 2.0.12 or newer) and its administrator password. Give the device a fixed IP address in the router.",
         "data": {
           "host": "Host / IP",
           "port": "Port",
-          "name": "Name (optional)",
-          "password": "Password"
+          "password": "Administrator password",
+          "name": "Name (optional)"
         }
       },
-      "zeroconf_confirm": {
-        "title": "Set up {name}",
-        "description": "Do you want to set up the discovered VoxOne radio {name}?",
+      "reauth_confirm": {
+        "title": "Sign in to {name} again",
+        "description": "VoxOne rejected the saved password.",
         "data": {
-          "password": "Password"
+          "password": "Administrator password"
         }
       }
     },
     "error": {
-      "cannot_connect": "Cannot connect.",
+      "cannot_connect": "Cannot connect to a VoxOne GEN2 device at this address.",
       "invalid_auth": "Invalid password.",
-      "password_required": "Password required.",
-      "device_unconfigured": "Device unconfigured."
+      "rate_limited": "Too many login attempts: wait a moment and try again.",
+      "device_unconfigured": "The device has no administrator account yet: create it in the VoxOne web panel (setup code on the display).",
+      "firmware_too_old": "This firmware is too old: VoxOneHA 2.x needs MAIN 2.0.12 or newer."
+    },
+    "abort": {
+      "already_configured": "This device is already configured.",
+      "reauth_successful": "Signed in again."
     }
   },
   "entity": {
-    "button": {
-      "restart": {
-        "name": "Restart"
-      }
-    },
     "select": {
       "source": {
         "name": "Source",
         "state": {
-          "radio": "Radio",
-          "bt": "Bluetooth"
+          "radio": "Internet radio",
+          "bluetooth": "VoxOneBT",
+          "home_assistant": "Home Assistant"
         }
       }
     },

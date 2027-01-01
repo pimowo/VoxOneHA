@@ -3,73 +3,92 @@
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
 [![GitHub release](https://img.shields.io/github/release/pimowo/VoxOneHA.svg)](https://GitHub.com/pimowo/VoxOneHA/releases/)
 
-Oficjalna integracja Home Assistant dla radioodtwarzaczy **VoxOne** (wersje S, M, L, W). 
+Integracja Home Assistant dla radioodtwarzaczy **VoxOne GEN2** (API `voxone.v2`).
 
-Integracja jest w pełni samodzielna – **nie wymaga MQTT**. Komunikacja odbywa się lokalnie (LAN) za pomocą WebSockets i REST API, co zapewnia natychmiastową aktualizację stanów (local_push).
+Komunikacja jest wyłącznie lokalna (LAN): REST `/api/v2/*` i WebSocket `/api/v2/ws` (tylko do odczytu, local_push). **Nie wymaga MQTT.**
 
-## ✨ Funkcje
+## Zgodność
 
-- **Wsparcie dla wielu urządzeń** – każde radio dodawane jest jako osobne urządzenie.
-- **Odtwarzacz multimedialny (Media Player)** – pełna kontrola (Play, Stop, Następna/Poprzednia, Głośność, Wyciszenie).
-- **Sensory** – monitorowanie Wi-Fi RSSI, Uptime (czas działania) i Bitrate.
-- **Przyciski i Przełączniki** – zdalny restart radia oraz wybór źródła (Radio/Bluetooth).
-- **Bezpieczeństwo** – pełne wsparcie dla haseł w trybie `PROTECTED` (autoryzacja przez ciasteczka sesyjne).
-- **Konfiguracja przez UI** – bez edycji plików YAML.
+| VoxOneHA | Firmware VoxOne (MAIN) | Home Assistant |
+|---|---|---|
+| **2.0.0** | **2.0.12 lub nowszy** (GEN2, źródło Home Assistant, `POST /api/v2/ha/media`) | 2025.1 lub nowszy |
+| 1.1.x | GEN1 (stare API, `/ws`) | — |
 
-## 📦 Instalacja
+Wersja 2.0.0 **nie obsługuje firmware GEN1** i nie migruje wpisów 1.x: stary wpis trzeba usunąć i dodać urządzenie ponownie. Przy starszym firmware GEN2 (< 2.0.12) integracja zgłasza ostrzeżenie, a odtwarzanie mediów z HA jest niedostępne.
 
-Integracja jest dostępna w oficjalnym Katalogu Społeczności (Marketplace) w Home Assistant.
+## Funkcje
 
-### Metoda 1: Katalog Społeczności (HA 2026.11+)
-1. Przejdź do **Ustawienia -> Katalog społeczności** (Settings -> Community Catalog).
-2. Kliknij menu (3 kropki) w prawym górnym rogu i wybierz **Dodaj z linku** (Add from link).
-3. Wklej adres: `https://github.com/pimowo/VoxOneHA`
-4. Wyszukaj **VoxOne** na liście i kliknij **Zainstaluj**.
-5. Zrestartuj Home Assistanta.
+- **Odtwarzacz (`media_player`)**: stan i funkcje zależne od aktywnego źródła.
+  - Radio: PLAY/STOP, następna/poprzednia stacja, wybór stacji z przeglądarki mediów (`voxone://station/N`). Radio LIVE nie ma pauzy.
+  - Bluetooth: PLAY/PAUSE według telefonu.
+  - Home Assistant: odtwarzanie mediów i STOP.
+  - W trybie LINE (`outputMode=line`) nie ma sterowania głośnością ani wyciszeniem.
+- **Wybór źródła (`select`)**: Radio / Bluetooth / Home Assistant, spośród źródeł oferowanych przez urządzenie.
+- **Sensory**: Wi-Fi RSSI (dBm), czas działania, bitrate aktualnego strumienia (kbps).
+- **Bez przycisku restartu**: GEN2 nie udostępnia bezpiecznego endpointu restartu, więc encja `button` z 1.x została usunięta.
 
-### Metoda 2: HACS (Starsze wersje HA)
-1. Otwórz HACS -> Integracje -> Custom repositories.
+## Odtwarzanie mediów z Home Assistant (TTS, dzwonki, ogłoszenia)
+
+Home Assistant jest w VoxOne **zwykłym źródłem**. Firmware nie ma automatów: samo otrzymanie adresu mediów nigdy nie przełącza źródła. Próba wysłania mediów, gdy źródło HA nie jest aktywne, kończy się odpowiedzią `409 source_not_active`.
+
+Całą orkiestrację wykonuje ta integracja, po wywołaniu `media_player.play_media` z adresem mediów (także z `media_source` / TTS):
+
+1. zapamiętuje stan: aktywne źródło oraz stację radia i to, czy grała;
+2. wybiera źródło Home Assistant i czeka, aż urządzenie je zgłosi;
+3. wysyła `POST /api/v2/ha/media` z URL-em i osobnymi polami metadanych (`title`, `artist`, `album`, `contentType`). Metadane nie są doklejane do URL-a;
+4. czeka na koniec: `finished`, `error` albo limit czasu;
+5. przywraca poprzedni stan. Jeśli radio grało, gra ta sama stacja; jeśli radio było zatrzymane, zostaje zatrzymane.
+
+Integracja **nie przywraca** stanu, gdy w trakcie mediów użytkownik:
+- zmienił źródło (na urządzeniu, w WWW lub w HA),
+- nacisnął STOP,
+- albo urządzenie przeszło w czuwanie.
+
+Nowe media wysłane w trakcie zastępują poprzednie. Przywrócony zostanie stan sprzed pierwszych mediów.
+
+**Ograniczenia firmware 2.0.12:**
+- Media muszą być dostępne przez **`http://`**. Adres `https://` jest odrzucany (`tls_unverified`), bo biblioteka audio nie weryfikuje certyfikatów. Ustaw wewnętrzny URL Home Assistant na `http://…`.
+- URL może mieć do 768 bajtów i nie może zawierać danych logowania (`user@host`).
+
+## Instalacja
+
+### HACS
+1. HACS → Integracje → Custom repositories.
 2. Wklej `https://github.com/pimowo/VoxOneHA` i wybierz kategorię **Integration**.
 3. Wyszukaj **VoxOne**, kliknij **Download** i zrestartuj HA.
 
-### Metoda 3: Ręcznie
-Skopiuj folder `custom_components/voxoneha` do katalogu `config/custom_components/` w Home Assistant i zrestartuj system.
+### Ręcznie
+Skopiuj folder `custom_components/voxoneha` do `config/custom_components/` i zrestartuj HA.
 
-## ⚙️ Konfiguracja
+## Konfiguracja
 
-1. Przejdź do **Ustawienia -> Urządzenia i usługi -> Dodaj integrację**.
-2. Wyszukaj **VoxOne**.
-3. Wprowadź dane:
-   - **Host / IP**: Adres IP radia w sieci lokalnej (np. `192.168.1.54`) lub nazwa mDNS (np. `voxone.local`).
-   - **Port**: Domyślnie `80`.
-   - **Hasło**: Wpisz hasło, jeśli radio ma włączony tryb ochrony `PROTECTED`. W trybie `OPEN` pozostaw puste.
+1. **Ustawienia → Urządzenia i usługi → Dodaj integrację → VoxOne**.
+2. Podaj dane:
+   - **Host / IP** radia (zalecana rezerwacja DHCP) i **Port** (domyślnie `80`).
+   - **Hasło administratora** VoxOne. Urządzenie musi mieć już utworzone konto. Bez konta (`setup_required`) dokończ najpierw konfigurację w WWW urządzenia.
 
-## 📊 Encje (Entities)
+Tożsamością urządzenia jest `host:port`; GEN2 nie udostępnia MAC ani mDNS, więc nie ma automatycznego wykrywania. Po zmianie hasła HA poprosi o ponowne uwierzytelnienie.
 
-Po dodaniu urządzenia, w Home Assistant pojawią się następujące encje:
+Integracja loguje się jak przeglądarka: sesja w ciasteczku `vx_session` i token CSRF trzymane tylko w pamięci. Po wygaśnięciu sesji (401, zamknięcie WS 4001) integracja loguje się ponownie. Hasło nie trafia do logów.
 
-| Platforma | Encja | Opis |
-|---|---|---|
-| `media_player` | `media_player.voxone_...` | Odtwarzacz z kontrolą głośności i stacji. |
-| `sensor` | `sensor.voxone_..._rssi` | Siła sygnału Wi-Fi (dBm). |
-| `sensor` | `sensor.voxone_..._uptime` | Czas działania od ostatniego restartu. |
-| `sensor` | `sensor.voxone_..._bitrate` | Przepływność aktualnego strumienia audio (kbps). |
-| `button` | `button.voxone_..._restart` | Zdalny restart urządzenia. |
-| `select` | `select.voxone_..._source` | Wybór źródła dźwięku (Radio / Bluetooth). |
+## Połączenie i odporność
 
-## 🔧 Rozwiązywanie problemów
+- Po zerwaniu WebSocketu integracja łączy się ponownie z odstępami 1 → 60 s.
+- Jeśli urządzenie zgłasza limit połączeń (`503 ws_limit`), integracja czeka zgodnie z `Retry-After`.
+- Po `seq`/`rev` poza kolejnością integracja prosi o `resync`.
+- Brak ramek serwera przez 45 s (serwer wysyła ping co 20 s) oznacza zerwane połączenie.
+- Maksymalny czas życia sesji WS (8 h) jest obsługiwany przez zwykłe ponowne połączenie.
 
-**Błąd: "Nie można połączyć" (Cannot connect)**
-- Upewnij się, że radio ma nadane statyczne IP w routerze (DHCP Reservation). Zmiana IP po restarcie routera zerwie połączenie z HA.
-- Sprawdź, czy Home Assistant i radio znajdują się w tej samej podsieci.
-- Jeśli używasz trybu `PROTECTED`, upewnij się, że hasło jest poprawne.
+## Rozwiązywanie problemów
 
-**Brak aktualizacji stanów na żywo**
-Integracja opiera się na WebSocketach. Upewnij się, że nic nie blokuje ruchu na porcie `80` w sieci lokalnej. W razie problemów zrestartuj integrację w HA lub zrestartuj samo radio (używając przycisku w HA).
+- **Nie można połączyć**: sprawdź IP/port i czy HA jest w tej samej sieci co radio.
+- **Błąd uwierzytelnienia**: sprawdź hasło administratora VoxOne.
+- **Media HA nie grają**: sprawdź, czy URL mediów to `http://` i czy radio ma do niego dostęp. Przy źródle HA atrybuty odtwarzacza `ha_state` i `error` pokazują przyczynę.
 
-## 🛠️ Wsparcie i rozwój
-Projekt jest otwarty na rozbudowę. W planach znajduje się automatyczne wykrywanie urządzeń (mDNS/Zeroconf) po dodaniu odpowiedniej usługi w firmware VoxOne.
-Zgłoszenia błędów i propozycje nowych funkcji: [Issues](https://github.com/pimowo/VoxOneHA/issues).
+## Testy (deweloperskie)
 
----
-*Stworzone przez [pimowo](https://github.com/pimowo).*
+```
+python -m unittest discover -s tests
+```
+
+Zgłoszenia: [Issues](https://github.com/pimowo/VoxOneHA/issues).

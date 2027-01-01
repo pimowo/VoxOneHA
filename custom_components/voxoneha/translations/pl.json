@@ -3,50 +3,51 @@
     "step": {
       "user": {
         "title": "VoxOne",
-        "description": "Podaj adres swojego radia VoxOne.",
+        "description": "Adres urządzenia VoxOne GEN2 (MAIN 2.0.12 lub nowszy) i hasło administratora. Nadaj urządzeniu stały adres IP w routerze.",
         "data": {
           "host": "Host / IP",
           "port": "Port",
-          "name": "Nazwa (opcjonalnie)",
-          "password": "Hasło"
+          "password": "Hasło administratora",
+          "name": "Nazwa (opcjonalnie)"
         }
       },
-      "zeroconf_confirm": {
-        "title": "Skonfiguruj {name}",
-        "description": "Czy chcesz skonfigurować wykryte radio VoxOne {name}?",
+      "reauth_confirm": {
+        "title": "Zaloguj ponownie {name}",
+        "description": "VoxOne odrzucił zapisane hasło.",
         "data": {
-          "password": "Hasło"
+          "password": "Hasło administratora"
         }
       }
     },
     "error": {
-      "cannot_connect": "Błąd połączenia.",
+      "cannot_connect": "Nie można połączyć się z urządzeniem VoxOne GEN2 pod tym adresem.",
       "invalid_auth": "Błędne hasło.",
-      "password_required": "Wymagane hasło.",
-      "device_unconfigured": "Urządzenie nieskonfigurowane."
+      "rate_limited": "Za dużo prób logowania: odczekaj chwilę i spróbuj ponownie.",
+      "device_unconfigured": "Urządzenie nie ma jeszcze konta administratora: utwórz je w panelu WWW VoxOne (kod SETUP na wyświetlaczu).",
+      "firmware_too_old": "Za stary firmware: VoxOneHA 2.x wymaga MAIN 2.0.12 lub nowszego."
+    },
+    "abort": {
+      "already_configured": "To urządzenie jest już skonfigurowane.",
+      "reauth_successful": "Zalogowano ponownie."
     }
   },
   "entity": {
-    "button": {
-      "restart": {
-        "name": "Uruchom ponownie"
-      }
-    },
     "select": {
       "source": {
         "name": "Źródło",
         "state": {
-          "radio": "Radio",
-          "bt": "Bluetooth"
+          "radio": "Radio internetowe",
+          "bluetooth": "VoxOneBT",
+          "home_assistant": "Home Assistant"
         }
       }
     },
     "sensor": {
       "rssi": {
-        "name": "Siła sygnału Wi-Fi"
+        "name": "Wi-Fi RSSI"
       },
       "uptime": {
-        "name": "Czas działania"
+        "name": "Czas pracy"
       },
       "bitrate": {
         "name": "Przepływność"
