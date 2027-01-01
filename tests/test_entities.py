@@ -202,7 +202,7 @@ class MediaPlayerTest(unittest.IsolatedAsyncioTestCase):
             hub.orchestrator.play.side_effect = MediaRejectedError("tls_unverified", True)
             with self.assertRaises(HomeAssistantError) as cm:
                 await e.async_play_media(MediaType.MUSIC, "https://ha.local/x.mp3")
-            self.assertIn("http://", str(cm.exception))
+            self.assertIn("2.0.13", str(cm.exception))
             hub.orchestrator.play.side_effect = None
             hub.orchestrator.play.return_value = Result("error", True, 3, "http_status")
             with self.assertRaises(HomeAssistantError):

@@ -46,8 +46,9 @@ Integracja **nie przywraca** stanu, gdy w trakcie mediów użytkownik:
 
 Nowe media wysłane w trakcie zastępują poprzednie. Przywrócony zostanie stan sprzed pierwszych mediów.
 
-**Ograniczenia firmware 2.0.12:**
-- Media muszą być dostępne przez **`http://`**. Adres `https://` jest odrzucany (`tls_unverified`), bo biblioteka audio nie weryfikuje certyfikatów. Ustaw wewnętrzny URL Home Assistant na `http://…`.
+**Adresy mediów:**
+- Firmware **2.0.13+**: `http://` i `https://`. Dla `https://` radio sprawdza certyfikat: zaufany łańcuch do publicznego CA (pakiet CA ESP-IDF), nazwę hosta i daty ważności. Certyfikat self-signed, wydany dla innej nazwy albo wygasły jest odrzucany (atrybut `error`, np. `tls cert_untrusted`). Bez aktualnego czasu (przed synchronizacją SNTP) połączenie `https://` nie jest nawiązywane (`time_unavailable`). HA w sieci lokalnej z certyfikatem self-signed: ustaw wewnętrzny URL `http://…`.
+- Firmware 2.0.12: tylko `http://`; `https://` jest odrzucany (`tls_unverified`).
 - URL może mieć do 768 bajtów i nie może zawierać danych logowania (`user@host`).
 
 ## Instalacja
@@ -83,7 +84,7 @@ Integracja loguje się jak przeglądarka: sesja w ciasteczku `vx_session` i toke
 
 - **Nie można połączyć**: sprawdź IP/port i czy HA jest w tej samej sieci co radio.
 - **Błąd uwierzytelnienia**: sprawdź hasło administratora VoxOne.
-- **Media HA nie grają**: sprawdź, czy URL mediów to `http://` i czy radio ma do niego dostęp. Przy źródle HA atrybuty odtwarzacza `ha_state` i `error` pokazują przyczynę.
+- **Media HA nie grają**: sprawdź, czy radio ma dostęp do URL mediów, a dla `https://`, czy certyfikat jest publicznie zaufany i ważny. Przy źródle HA atrybuty odtwarzacza `ha_state` i `error` pokazują przyczynę.
 
 ## Testy (deweloperskie)
 

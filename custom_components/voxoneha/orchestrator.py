@@ -26,7 +26,8 @@ Home Assistant imports: unit-tested with fakes (tests/test_orchestrator.py).
    RESTORE_VERIFY_S, it is started explicitly. A radio that was stopped stays stopped. VoxOneBT:
    only the source (the phone keeps its own play/pause).
    If the source was already HA before, it just stays (idle / finished).
-A failure to hand over the media (e.g. 400 tls_unverified) restores at once and is raised.
+A failure to hand over the media (e.g. 400 url_userinfo; 400 tls_unverified from MAIN 2.0.12 for
+https://) restores at once and is raised.
 """
 
 from __future__ import annotations
@@ -96,7 +97,10 @@ def _error_text(ha: dict[str, Any]) -> str | None:
     if not isinstance(err, str):
         return None
     status = ha.get("httpStatus")
-    return f"{err} {status}" if isinstance(status, int) and status > 0 else err
+    if isinstance(status, int) and status > 0:
+        return f"{err} {status}"
+    tls = ha.get("tlsError")  # MAIN >= 2.0.13: why a https:// certificate was refused
+    return f"{err} {tls}" if isinstance(tls, str) and tls else err
 
 
 class MediaOrchestrator:
@@ -292,7 +296,7 @@ class MediaOrchestrator:
 
 
 class MediaRejectedError(VoxOneError):
-    """The device refused the media (code from the API, e.g. tls_unverified)."""
+    """The device refused the media (code from the API, e.g. url_userinfo)."""
 
     def __init__(self, code: str, restored: bool) -> None:
         super().__init__(code)

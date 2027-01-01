@@ -49,10 +49,10 @@ BASE_FEATURES = F.PLAY | F.STOP | F.PLAY_MEDIA | F.BROWSE_MEDIA | F.SELECT_SOURC
 LEVEL_FEATURES = F.VOLUME_SET | F.VOLUME_STEP | F.VOLUME_MUTE
 
 REJECTED = {
-    "tls_unverified": "VoxOne plays only http:// media (its decoder cannot verify TLS "
-    "certificates); set an http internal URL for Home Assistant",
+    "tls_unverified": "this VoxOne firmware (2.0.12) plays only http:// media; update it to 2.0.13 "
+    "or newer (verified https://) or set an http internal URL for Home Assistant",
     "url_userinfo": "the media URL must not contain a user name or password",
-    "invalid_url": "the media URL is not valid for VoxOne (http://, up to 768 bytes)",
+    "invalid_url": "the media URL is not valid for VoxOne (http:// or https://, up to 768 bytes)",
     "invalid_text": "the media metadata is too long or contains control characters",
     "source_not_active": "the Home Assistant source is not active on VoxOne",
 }

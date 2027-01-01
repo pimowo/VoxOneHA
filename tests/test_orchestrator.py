@@ -30,6 +30,8 @@ class FakeDevice:
         self.ha = {"state": "idle", "mediaId": 0, "title": None}
         self.media_len = 5.0  # s until a media finishes
         self.media_fail = False
+        self.media_tls_error: str | None = None  # MAIN 2.0.13: the media's certificate is refused
+        self.https_refused = False  # MAIN 2.0.12: https:// -> 400 tls_unverified
         self.media_end_at: float | None = None
         self.bt_playing = False
         self.standby = False
@@ -68,7 +70,7 @@ class FakeDevice:
             self.active = "radio"
         if self.active != "home_assistant":
             raise VoxOneApiError(409, "source_not_active", reason=self.active)
-        if url.startswith("https://"):
+        if url.startswith("https://") and self.https_refused:
             raise VoxOneApiError(400, "tls_unverified")
         mid = self.ha["mediaId"] + 1
         self.ha = {"state": "connecting", "mediaId": mid, "title": kw.get("title")}
@@ -131,8 +133,11 @@ class FakeDevice:
         if self.media_end_at is not None and self.ha["state"] == "connecting":
             self.ha["state"] = "playing"
         if self.media_end_at is not None and self.now >= self.media_end_at:
-            self.ha["state"] = "error" if self.media_fail else "finished"
-            if self.media_fail:
+            self.ha["state"] = "error" if self.media_fail or self.media_tls_error else "finished"
+            if self.media_tls_error:
+                self.ha["error"] = "tls"
+                self.ha["tlsError"] = self.media_tls_error
+            elif self.media_fail:
                 self.ha["error"] = "http_status"
                 self.ha["httpStatus"] = 404
             self.media_end_at = None
@@ -247,8 +252,20 @@ class OrchestratorTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((r.outcome, r.restored, r.error), ("error", True, "http_status 404"))
         self.assertEqual((dev.active, dev.station, dev.radio_state), ("radio", 5, "playing"))
 
+    async def test_https_media_plays_and_tls_refusal_restores(self) -> None:
+        # MAIN 2.0.13: https:// is accepted and verified on the device
+        dev = FakeDevice()
+        dev.play_station(5)
+        r = await orchestrator(dev).play("https://ha.example/api/tts_proxy/x.mp3")
+        self.assertEqual((r.outcome, r.restored), ("finished", True))
+        dev.media_tls_error = "cert_untrusted"
+        r = await orchestrator(dev).play("https://ha.local:8123/api/tts_proxy/x.mp3")
+        self.assertEqual((r.outcome, r.restored, r.error), ("error", True, "tls cert_untrusted"))
+        self.assertEqual((dev.active, dev.station, dev.radio_state), ("radio", 5, "playing"))
+
     async def test_rejected_media_restores_and_raises(self) -> None:
         dev = FakeDevice()
+        dev.https_refused = True  # MAIN 2.0.12
         dev.play_station(5)
         with self.assertRaises(MediaRejectedError) as cm:
             await orchestrator(dev).play("https://ha.local/x.mp3")
